@@ -6,15 +6,18 @@ class ApiService {
   static const _baseUrl = 'http://51.21.249.145';
   static const _endpoint = '/api/otp/insert';
 
-  Future<({bool success, String message, int statusCode})> insertOtp(String otp) async {
+  Future<({bool success, String message, int statusCode})> insertOtp(
+    String otp,
+    String pmsType,
+  ) async {
     final url = '$_baseUrl$_endpoint';
     final body = jsonEncode({
-      'pms_type': 'wyndham',
+      'pms_type': pmsType,
       'otp': otp,
     });
 
     _log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    _log('📤 REQUEST');
+    _log('📤 REQUEST [$pmsType]');
     _log('URL    : $url');
     _log('Body   : $body');
     _log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -31,7 +34,7 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 10));
 
-      _log('📥 RESPONSE');
+      _log('📥 RESPONSE [$pmsType]');
       _log('Status : ${response.statusCode}');
       _log('Body   : ${response.body}');
       _log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -40,11 +43,11 @@ class ApiService {
       final success = data['success'] == true;
       final message = data['message']?.toString() ?? 'No message';
 
-      _log(success ? '✅ Success: $message' : '❌ Failed: $message');
+      _log(success ? '✅ [$pmsType] Success: $message' : '❌ [$pmsType] Failed: $message');
 
       return (success: success, message: message, statusCode: response.statusCode);
     } catch (e) {
-      _log('💥 ERROR: $e');
+      _log('💥 [$pmsType] ERROR: $e');
       _log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
       return (success: false, message: e.toString(), statusCode: 0);
     }

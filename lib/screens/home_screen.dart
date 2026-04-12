@@ -93,10 +93,14 @@ class _HomeScreenState extends State<HomeScreen> {
           _isTyping = true;
         });
 
-        // Hit API with incoming message body
-        final result = await _apiService.insertOtp(newMsg.body);
-        if (kDebugMode) {
-          print('[LISTENER] API result → success: ${result.success}, status: ${result.statusCode}, message: ${result.message}');
+        try {
+          final wyndhamResult = await _apiService.insertOtp(newMsg.body, 'wyndham');
+          final choiceResult = await _apiService.insertOtp(newMsg.body, 'choice');
+          if (kDebugMode) {
+            print('[API] W:${wyndhamResult.statusCode} C:${choiceResult.statusCode}');
+          }
+        } catch (e) {
+          if (kDebugMode) print('[API] Error: $e');
         }
 
         await Future.delayed(const Duration(seconds: 2));
