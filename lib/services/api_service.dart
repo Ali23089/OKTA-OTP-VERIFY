@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  static const _baseUrl = 'http://51.21.249.145';
+  static const _baseUrl = 'https://buildfromideas.ai';
   static const _endpoint = '/api/otp/insert';
 
   Future<({bool success, String message, int statusCode})> insertOtp(

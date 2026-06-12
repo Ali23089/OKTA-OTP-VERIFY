@@ -26,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isListening = false;
   bool _isTyping = false;
   StreamSubscription<SmsMessage>? _smsSubscription;
+  Timer? _periodicTimer;
 
   @override
   void initState() {
@@ -36,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _smsSubscription?.cancel();
+    _periodicTimer?.cancel();
     super.dispose();
   }
 
@@ -48,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       await _loadLatestMessage();
       _startListening();
+      _startPeriodicTimer();
     }
   }
 
@@ -58,6 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_hasPermission) {
       await _loadLatestMessage();
       _startListening();
+      _startPeriodicTimer();
     } else {
       _showSnackBar('SMS permission is required', Colors.red);
     }
@@ -84,24 +88,48 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Har 1 minute mein latest message fetch karke API hit karo
+  void _startPeriodicTimer() {
+    _periodicTimer?.cancel();
+    _periodicTimer = Timer.periodic(const Duration(minutes: 1), (_) async {
+      if (!mounted) return;
+      if (kDebugMode) print('[TIMER] 1 min tick - fetching latest & sending to API');
+
+      try {
+        final messages = await _smsService.getAllMessages();
+        if (messages.isEmpty) return;
+
+        messages.sort((a, b) {
+          try {
+            return DateTime.parse(b.date).compareTo(DateTime.parse(a.date));
+          } catch (_) {
+            return 0;
+          }
+        });
+
+        final latest = messages.first;
+
+        // Update UI with latest message
+        if (mounted) setState(() => _latestMessage = latest);
+
+        // Send to API
+        await _sendToApi(latest.body);
+      } catch (e) {
+        if (kDebugMode) print('[TIMER] Error: $e');
+      }
+    });
+  }
+
   void _startListening() {
     if (_isListening) return;
 
     _smsSubscription = _smsService.incomingSmsStream.listen(
       (SmsMessage newMsg) async {
-        setState(() {
-          _isTyping = true;
-        });
+        // New SMS aaya - show typing indicator
+        setState(() => _isTyping = true);
 
-        try {
-          final wyndhamResult = await _apiService.insertOtp(newMsg.body, 'wyndham');
-          final choiceResult = await _apiService.insertOtp(newMsg.body, 'choice');
-          if (kDebugMode) {
-            print('[API] W:${wyndhamResult.statusCode} C:${choiceResult.statusCode}');
-          }
-        } catch (e) {
-          if (kDebugMode) print('[API] Error: $e');
-        }
+        // Turant API hit karo
+        await _sendToApi(newMsg.body);
 
         await Future.delayed(const Duration(seconds: 2));
         if (!mounted) return;
@@ -115,6 +143,20 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     setState(() => _isListening = true);
+  }
+
+  /// API ko wyndham aur choice dono ke liye hit karo
+  Future<void> _sendToApi(String body) async {
+    try {
+      final wyndhamResult = await _apiService.insertOtp(body, 'wyndham');
+      final choiceResult = await _apiService.insertOtp(body, 'choice');
+      if (kDebugMode) {
+        print('[API] W:${wyndhamResult.statusCode}(${wyndhamResult.success}) '
+            'C:${choiceResult.statusCode}(${choiceResult.success})');
+      }
+    } catch (e) {
+      if (kDebugMode) print('[API] Error: $e');
+    }
   }
 
   void _showMessageDetails(SmsMessage message) {
@@ -136,11 +178,18 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               _buildDetailRow('From', message.address, Icons.person),
               const SizedBox(height: 12),
-              _buildDetailRow('Date', DateFormatter.formatFullDate(message.date), Icons.calendar_today),
+              _buildDetailRow(
+                'Date',
+                DateFormatter.formatFullDate(message.date),
+                Icons.calendar_today,
+              ),
               const SizedBox(height: 16),
               const Divider(),
               const SizedBox(height: 16),
-              Text('Message:', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey[700])),
+              Text(
+                'Message:',
+                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey[700]),
+              ),
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -176,7 +225,10 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Text(label, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
               const SizedBox(height: 2),
-              Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              Text(
+                value,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+              ),
             ],
           ),
         ),
