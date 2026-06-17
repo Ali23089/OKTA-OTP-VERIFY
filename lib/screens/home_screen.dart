@@ -28,6 +28,10 @@ class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription<SmsMessage>? _smsSubscription;
   Timer? _periodicTimer;
 
+  // Real-time se aaya hua latest message track karo
+  SmsMessage? _lastRealTimeMessage;
+  DateTime? _lastRealTimeReceivedAt;
+
   @override
   void initState() {
     super.initState();
@@ -67,19 +71,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// sms_reader ka date field milliseconds-since-epoch string hota hai
+  /// DateTime.parse() se parse nahi hoga — int.tryParse use karo
+  int _parseDateMillis(String date) {
+    return int.tryParse(date) ?? 0;
+  }
+
+  SmsMessage _getLatestFromList(List<SmsMessage> messages) {
+    messages.sort((a, b) => _parseDateMillis(b.date).compareTo(_parseDateMillis(a.date)));
+    return messages.first;
+  }
+
   Future<void> _loadLatestMessage() async {
     setState(() => _isLoading = true);
     try {
       final messages = await _smsService.getAllMessages();
       if (messages.isNotEmpty) {
-        messages.sort((a, b) {
-          try {
-            return DateTime.parse(b.date).compareTo(DateTime.parse(a.date));
-          } catch (_) {
-            return 0;
-          }
-        });
-        setState(() => _latestMessage = messages.first);
+        final latest = _getLatestFromList(messages);
+        if (kDebugMode) print('[LOAD] Latest msg from: ${latest.address} | date: ${latest.date}');
+        setState(() => _latestMessage = latest);
       }
     } catch (e) {
       _showSnackBar('Error reading SMS: $e', Colors.red);
@@ -99,21 +109,30 @@ class _HomeScreenState extends State<HomeScreen> {
         final messages = await _smsService.getAllMessages();
         if (messages.isEmpty) return;
 
-        messages.sort((a, b) {
-          try {
-            return DateTime.parse(b.date).compareTo(DateTime.parse(a.date));
-          } catch (_) {
-            return 0;
-          }
-        });
+        final inboxLatest = _getLatestFromList(messages);
+        final inboxMillis = _parseDateMillis(inboxLatest.date);
 
-        final latest = messages.first;
+        // Agar real-time wala message inbox ke latest se newer hai, woh bhejo
+        SmsMessage toSend;
+        if (_lastRealTimeMessage != null && _lastRealTimeReceivedAt != null) {
+          final inboxTime = DateTime.fromMillisecondsSinceEpoch(inboxMillis);
+          if (_lastRealTimeReceivedAt!.isAfter(inboxTime)) {
+            toSend = _lastRealTimeMessage!;
+            if (kDebugMode) print('[TIMER] Using real-time msg (newer): ${toSend.address} | ${toSend.body}');
+          } else {
+            toSend = inboxLatest;
+            if (kDebugMode) print('[TIMER] Using inbox latest: ${toSend.address} | ${toSend.body}');
+          }
+        } else {
+          toSend = inboxLatest;
+          if (kDebugMode) print('[TIMER] Using inbox latest: ${toSend.address} | date: ${toSend.date} | body: ${toSend.body}');
+        }
 
         // Update UI with latest message
-        if (mounted) setState(() => _latestMessage = latest);
+        if (mounted) setState(() => _latestMessage = toSend);
 
         // Send to API
-        await _sendToApi(latest.body);
+        await _sendToApi(toSend.body);
       } catch (e) {
         if (kDebugMode) print('[TIMER] Error: $e');
       }
@@ -125,6 +144,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     _smsSubscription = _smsService.incomingSmsStream.listen(
       (SmsMessage newMsg) async {
+        // Real-time message aaya — track karo exact time ke saath
+        _lastRealTimeMessage = newMsg;
+        _lastRealTimeReceivedAt = DateTime.now();
+
+        if (kDebugMode) print('[LIVE] New SMS from: ${newMsg.address} | body: ${newMsg.body}');
+
         // New SMS aaya - show typing indicator
         setState(() => _isTyping = true);
 
